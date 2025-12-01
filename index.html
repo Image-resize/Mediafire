@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mediafire Direct Link Generator V2</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Hind Siliguri', sans-serif;
+            background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+        }
+        .glass-panel {
+            background: rgba(30, 41, 59, 0.7);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        .loader {
+            width: 20px;
+            height: 20px;
+            border: 3px solid #FFF;
+            border-bottom-color: transparent;
+            border-radius: 50%;
+            display: inline-block;
+            box-sizing: border-box;
+            animation: rotation 1s linear infinite;
+        }
+        @keyframes rotation {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body class="min-h-screen flex items-center justify-center p-4 text-white">
+
+    <div class="glass-panel w-full max-w-lg p-6 md:p-8 rounded-2xl shadow-2xl relative">
+        
+        <!-- Status Indicator -->
+        <div id="statusBadge" class="absolute top-4 right-4 text-xs bg-slate-700 px-2 py-1 rounded hidden">
+            <span class="w-2 h-2 rounded-full bg-green-500 inline-block mr-1"></span> রেডি
+        </div>
+
+        <!-- Header -->
+        <div class="text-center mb-8">
+            <h1 class="text-3xl font-bold mb-2 bg-clip-text text-transparent bg-gradient-to-r from-blue-400 to-purple-400">
+                Mediafire <span class="text-white">Gen V2</span>
+            </h1>
+            <p class="text-gray-400 text-sm">CORS বাইপাস ও মাল্টি-সার্ভার সাপোর্ট সহ</p>
+        </div>
+
+        <!-- Input Section -->
+        <div class="space-y-4">
+            <div class="relative group">
+                <input type="text" id="urlInput" 
+                    class="block w-full px-4 py-4 bg-slate-800/80 border border-slate-600 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-white placeholder-gray-500 transition-all outline-none" 
+                    placeholder="https://www.mediafire.com/file/...">
+            </div>
+
+            <button onclick="startGeneration()" id="generateBtn"
+                class="w-full bg-blue-600 hover:bg-blue-500 active:bg-blue-700 text-white font-semibold py-4 rounded-xl shadow-lg transition-all flex items-center justify-center gap-2">
+                <span id="btnText">ডাইরেক্ট লিংক তৈরি করুন</span>
+                <span id="btnLoader" class="loader hidden"></span>
+            </button>
+        </div>
+
+        <!-- Log/Status Message -->
+        <div id="logMessage" class="mt-3 text-xs text-center text-gray-400 h-4"></div>
+
+        <!-- Error Box -->
+        <div id="errorBox" class="hidden mt-4 p-4 bg-red-500/10 border border-red-500/40 rounded-xl text-red-200 text-sm text-center">
+            <i class="fas fa-exclamation-triangle mb-1 block text-lg"></i>
+            <span id="errorText">এরর হয়েছে</span>
+        </div>
+
+        <!-- Result Section -->
+        <div id="resultSection" class="hidden mt-6 animate-pulse-once">
+            <div class="bg-slate-800 rounded-xl p-5 border border-slate-600 shadow-inner">
+                <label class="text-xs font-medium text-blue-400 mb-2 block uppercase tracking-wider">ডাউনলোড লিংক</label>
+                
+                <div class="flex items-center gap-2 mb-4">
+                    <input type="text" id="resultLink" readonly 
+                        class="bg-slate-900 border border-slate-700 text-gray-300 text-sm rounded-lg block w-full p-2.5 font-mono">
+                    <button onclick="copyLink()" class="bg-slate-700 hover:bg-slate-600 p-2.5 rounded-lg text-white transition" title="কপি">
+                        <i class="fas fa-copy"></i>
+                    </button>
+                </div>
+
+                <a id="downloadBtn" href="#" target="_blank" 
+                    class="block w-full bg-emerald-600 hover:bg-emerald-500 text-white text-center py-3 rounded-lg font-bold transition shadow-lg">
+                    <i class="fas fa-download mr-2"></i> ডাউনলোড শুরু করুন
+                </a>
+                
+                <button onclick="resetApp()" class="block w-full text-center mt-3 text-sm text-gray-500 hover:text-white transition">
+                    রিসেট করুন
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // একাধিক প্রক্সি সার্ভারের লিস্ট। একটি কাজ না করলে অন্যটি চেষ্টা করবে।
+        const proxies = [
+            {
+                name: "AllOrigins",
+                url: (target) => `https://api.allorigins.win/get?url=${encodeURIComponent(target)}`,
+                isJson: true // এটি JSON রিটার্ন করে
+            },
+            {
+                name: "CodeTabs",
+                url: (target) => `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(target)}`,
+                isJson: false // এটি সরাসরি HTML রিটার্ন করে
+            }
+        ];
+
+        async function startGeneration() {
+            const urlInput = document.getElementById('urlInput');
+            const url = urlInput.value.trim();
+            
+            // UI Reset
+            hideError();
+            document.getElementById('resultSection').classList.add('hidden');
+            
+            if (!url || !url.includes('mediafire.com')) {
+                showError("দয়া করে একটি সঠিক Mediafire লিংক দিন।");
+                return;
+            }
+
+            setLoading(true);
+            updateLog("সার্ভারের সাথে কানেক্ট করা হচ্ছে...");
+
+            // Try proxies loop
+            let success = false;
+            
+            for (const proxy of proxies) {
+                if (success) break;
+                
+                try {
+                    updateLog(`চেষ্টা করা হচ্ছে: ${proxy.name} সার্ভার...`);
+                    
+                    const response = await fetch(proxy.url(url));
+                    if (!response.ok) throw new Error("Network error");
+
+                    let htmlContent = "";
+                    
+                    if (proxy.isJson) {
+                        const data = await response.json();
+                        htmlContent = data.contents;
+                    } else {
+                        htmlContent = await response.text();
+                    }
+
+                    if (!htmlContent) throw new Error("Empty content");
+
+                    // Parse HTML
+                    const parser = new DOMParser();
+                    const doc = parser.parseFromString(htmlContent, "text/html");
+                    
+                    // লিংক খোঁজার লজিক
+                    // Method 1: ID দিয়ে খোঁজা
+                    let downloadLink = doc.getElementById('downloadButton')?.href;
+                    
+                    // Method 2: যদি ID না থাকে, Regex দিয়ে খোঁজা
+                    if (!downloadLink) {
+                        const match = htmlContent.match(/href=["'](https:\/\/download[^"']+)["']/);
+                        if (match) downloadLink = match[1];
+                    }
+
+                    if (downloadLink) {
+                        showSuccess(downloadLink);
+                        success = true;
+                        updateLog("সফল হয়েছে!");
+                    } else {
+                        throw new Error("Link not found in HTML");
+                    }
+
+                } catch (e) {
+                    console.warn(`${proxy.name} failed:`, e);
+                    // লুপ চলতে থাকবে পরের প্রক্সির জন্য
+                }
+            }
+
+            if (!success) {
+                showError("দুঃখিত! সবকটি সার্ভার চেষ্টা করেও লিংক পাওয়া যায়নি। ফাইলটি সম্ভবত মুছে ফেলা হয়েছে অথবা প্রাইভেট।");
+            }
+
+            setLoading(false);
+        }
+
+        function showSuccess(link) {
+            document.getElementById('resultLink').value = link;
+            document.getElementById('downloadBtn').href = link;
+            document.getElementById('resultSection').classList.remove('hidden');
+            document.getElementById('logMessage').textContent = "";
+        }
+
+        function showError(msg) {
+            const errorBox = document.getElementById('errorBox');
+            document.getElementById('errorText').textContent = msg;
+            errorBox.classList.remove('hidden');
+            document.getElementById('logMessage').textContent = "";
+        }
+
+        function hideError() {
+            document.getElementById('errorBox').classList.add('hidden');
+        }
+
+        function updateLog(msg) {
+            document.getElementById('logMessage').textContent = msg;
+        }
+
+        function setLoading(isLoading) {
+            const btn = document.getElementById('generateBtn');
+            const loader = document.getElementById('btnLoader');
+            const btnText = document.getElementById('btnText');
+
+            if (isLoading) {
+                btn.disabled = true;
+                btn.classList.add('opacity-70', 'cursor-not-allowed');
+                loader.classList.remove('hidden');
+                btnText.textContent = "অপেক্ষা করুন...";
+            } else {
+                btn.disabled = false;
+                btn.classList.remove('opacity-70', 'cursor-not-allowed');
+                loader.classList.add('hidden');
+                btnText.textContent = "ডাইরেক্ট লিংক তৈরি করুন";
+            }
+        }
+
+        function copyLink() {
+            const copyText = document.getElementById("resultLink");
+            copyText.select();
+            document.execCommand('copy');
+            
+            const originalText = copyText.value;
+            // Visual feedback
+            updateLog("লিংক কপি হয়েছে!");
+            setTimeout(() => updateLog(""), 2000);
+        }
+
+        function resetApp() {
+            document.getElementById('urlInput').value = '';
+            document.getElementById('resultSection').classList.add('hidden');
+            hideError();
+            updateLog("");
+        }
+    </script>
+</body>
+</html>
